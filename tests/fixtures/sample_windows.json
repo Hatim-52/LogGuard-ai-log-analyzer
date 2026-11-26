@@ -1,0 +1,34 @@
+[
+  {
+    "EventID": 4625,
+    "TimeCreated": "2026-11-25T12:00:00+00:00",
+    "TargetUserName": "jdoe",
+    "IpAddress": "203.0.113.99"
+  },
+  {
+    "Event": {
+      "System": {
+        "EventID": 4624,
+        "TimeCreated": "2026-11-25T12:01:00Z"
+      },
+      "EventData": {
+        "Data": [
+          {"@Name": "TargetUserName", "#text": "svc_deploy"},
+          {"@Name": "IpAddress", "#text": "192.0.2.88"}
+        ]
+      }
+    }
+  },
+  {
+    "EventID": 4672,
+    "TimeCreated": "2026-11-25T12:02:00Z",
+    "TargetUserName": "svc_deploy",
+    "IpAddress": "192.0.2.88"
+  },
+  {
+    "EventID": "bad_id",
+    "TimeCreated": "2026-11-25T12:03:00Z",
+    "TargetUserName": "alice",
+    "IpAddress": "192.0.2.88"
+  }
+]

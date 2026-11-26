@@ -1,0 +1,278 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>LogGuard — AI-Assisted Authentication Log Analyzer</title>
+  <link rel="stylesheet" href="./styles.css" />
+</head>
+<body>
+  <header class="topbar">
+    <div class="topbar-inner">
+      <div class="brand">
+        <span class="brand-badge">LG</span>
+        <div>
+          <h1>LogGuard</h1>
+          <p class="subtitle">Deterministic Auth Detection + Security-Hardened Gemini Triage</p>
+        </div>
+      </div>
+
+      <div class="topbar-actions">
+        <nav class="tabs" aria-label="Primary sections">
+          <button id="tab-btn-analyzer" class="tab-btn active" type="button" data-tab="analyzer">
+            Log Analyzer
+          </button>
+          <button id="tab-btn-eval" class="tab-btn" type="button" data-tab="eval">
+            Evaluation
+          </button>
+        </nav>
+        <button id="theme-toggle" class="btn btn-secondary" type="button" aria-label="Toggle color theme">
+          Toggle Theme
+        </button>
+      </div>
+    </div>
+  </header>
+
+  <main class="container">
+    <!-- ANALYZER VIEW -->
+    <section id="view-analyzer" class="view active">
+      <section class="panel upload-panel">
+        <div id="dropzone" class="dropzone" tabindex="0" role="button" aria-label="Drop authentication log file or click to browse">
+          <input id="file-input" type="file" accept=".log,.txt,.csv,.json,.ndjson,.jsonl" hidden />
+          <div class="dropzone-content">
+            <strong>Drop an authentication log file here</strong>
+            <span>Supports Linux <code>auth.log</code> and Windows 4624/4625 <code>.csv</code> / <code>.json</code> (max 10 MB)</span>
+            <div class="dropzone-buttons">
+              <button id="browse-btn" class="btn btn-primary" type="button">Choose File</button>
+              <button id="sample-btn" class="btn btn-secondary" type="button">Load Synthetic Sample</button>
+            </div>
+            <span id="selected-file-label" class="selected-file">No file selected</span>
+          </div>
+        </div>
+
+        <div class="controls-grid">
+          <label class="field">
+            <span>Log Format</span>
+            <select id="log-format">
+              <option value="auto" selected>Auto-detect</option>
+              <option value="linux">Linux auth.log (SSH)</option>
+              <option value="windows_csv">Windows Security CSV</option>
+              <option value="windows_json">Windows Security JSON</option>
+            </select>
+          </label>
+          <label class="field">
+            <span>Brute-Force Failures (&gt;N)</span>
+            <input id="bf-threshold" type="number" min="1" max="100" value="5" />
+          </label>
+          <label class="field">
+            <span>Brute-Force Window (min)</span>
+            <input id="bf-window" type="number" min="1" max="120" value="5" />
+          </label>
+          <label class="field">
+            <span>Stuffing Distinct Users</span>
+            <input id="stuffing-users" type="number" min="2" max="100" value="5" />
+          </label>
+          <label class="field field-checkbox">
+            <input id="use-llm" type="checkbox" checked />
+            <span>Enable Gemini Triage (falls back to rules if key unset)</span>
+          </label>
+          <div class="field field-submit">
+            <button id="analyze-btn" class="btn btn-primary" type="button" disabled>Analyze File</button>
+          </div>
+        </div>
+
+        <div id="loading-banner" class="status-banner status-loading hidden" role="status">
+          <span class="spinner" aria-hidden="true"></span>
+          <span id="loading-text">Parsing logs and running deterministic detectors...</span>
+        </div>
+        <div id="llm-status-banner" class="status-banner status-info hidden" role="status"></div>
+        <div id="error-banner" class="status-banner status-error hidden" role="alert"></div>
+      </section>
+
+      <!-- PARSER STATS -->
+      <section id="parser-stats-section" class="panel hidden">
+        <div class="panel-header">
+          <h2>Parser Diagnostics</h2>
+          <div id="skipped-reasons" class="chips"></div>
+        </div>
+        <div class="stats-strip">
+          <div class="stat-pill">
+            <span class="stat-label">Total Lines</span>
+            <strong id="stat-total-lines">0</strong>
+          </div>
+          <div class="stat-pill">
+            <span class="stat-label">Events Parsed</span>
+            <strong id="stat-parsed">0</strong>
+          </div>
+          <div class="stat-pill">
+            <span class="stat-label">Lines Skipped</span>
+            <strong id="stat-skipped">0</strong>
+          </div>
+        </div>
+      </section>
+
+      <!-- SUMMARY CARDS -->
+      <section id="summary-section" class="cards-grid hidden">
+        <article class="card">
+          <h3>Total Parsed Events</h3>
+          <p id="card-total-events" class="big-number">0</p>
+          <span id="card-total-alerts" class="card-sub">0 alerts detected</span>
+        </article>
+        <article class="card">
+          <h3>Alerts by Severity</h3>
+          <div id="card-severity-breakdown" class="sev-grid"></div>
+        </article>
+        <article class="card">
+          <h3>Top Attacking IPs</h3>
+          <ul id="card-top-ips" class="top-ips-list"></ul>
+        </article>
+      </section>
+
+      <!-- ALERTS TABLE + DETAIL WORKSPACE -->
+      <section id="alerts-workspace" class="workspace hidden">
+        <div class="panel table-panel">
+          <div class="panel-header">
+            <h2>Detected Alerts</h2>
+            <div class="filters">
+              <select id="filter-severity" aria-label="Filter by severity">
+                <option value="">All Severities</option>
+                <option value="critical">Critical</option>
+                <option value="high">High</option>
+                <option value="medium">Medium</option>
+                <option value="low">Low</option>
+              </select>
+              <select id="filter-rule" aria-label="Filter by rule">
+                <option value="">All Rules</option>
+              </select>
+              <input id="filter-search" type="search" placeholder="Search IP or user..." aria-label="Search alerts by IP or username" />
+            </div>
+          </div>
+
+          <div class="table-wrap">
+            <table id="alerts-table">
+              <thead>
+                <tr>
+                  <th><button type="button" class="sort-btn" data-sort="severity">Severity</button></th>
+                  <th><button type="button" class="sort-btn" data-sort="rule">Rule</button></th>
+                  <th><button type="button" class="sort-btn" data-sort="mitre">MITRE ATT&amp;CK</button></th>
+                  <th><button type="button" class="sort-btn" data-sort="ip">Source IP</button></th>
+                  <th><button type="button" class="sort-btn" data-sort="users">Users</button></th>
+                  <th><button type="button" class="sort-btn" data-sort="time">Time Range (UTC)</button></th>
+                  <th class="num"><button type="button" class="sort-btn" data-sort="count">Events</button></th>
+                </tr>
+              </thead>
+              <tbody id="alerts-tbody"></tbody>
+            </table>
+          </div>
+          <p id="alerts-empty" class="empty-msg hidden">No alerts match the current filters.</p>
+        </div>
+
+        <aside id="detail-panel" class="panel detail-panel">
+          <div id="detail-placeholder" class="detail-placeholder">
+            Click any alert row to inspect structured evidence, LLM triage, and suggest-only response commands.
+          </div>
+          <div id="detail-content" class="hidden">
+            <div class="detail-header">
+              <span id="detail-sev-badge" class="badge"></span>
+              <h3 id="detail-title"></h3>
+            </div>
+            <p id="detail-mitre" class="detail-mitre"></p>
+            <p id="detail-summary" class="detail-summary"></p>
+
+            <div class="detail-section">
+              <h4>Structured Evidence (No Raw Logs)</h4>
+              <dl class="kv-list">
+                <dt>Time Range</dt><dd id="detail-time"></dd>
+                <dt>Event Count</dt><dd id="detail-count"></dd>
+                <dt>Source IPs</dt><dd id="detail-ips"></dd>
+                <dt>Usernames</dt><dd id="detail-users"></dd>
+                <dt>Services</dt><dd id="detail-services"></dd>
+              </dl>
+              <pre id="detail-extra" class="code-box"></pre>
+            </div>
+
+            <div class="detail-section">
+              <div class="section-row">
+                <h4>Triage Analysis</h4>
+                <span id="detail-triage-source" class="chip"></span>
+              </div>
+              <div class="triage-meta">
+                <span>Verdict: <strong id="detail-verdict"></strong></span>
+                <span>Confidence: <strong id="detail-confidence"></strong></span>
+              </div>
+              <p id="detail-explanation" class="triage-text"></p>
+              <p class="triage-action-label">Recommended Action</p>
+              <p id="detail-action" class="triage-text"></p>
+              <p id="detail-fallback-note" class="muted-note hidden"></p>
+            </div>
+
+            <div id="detail-blocks-section" class="detail-section hidden">
+              <h4>Suggested Block Commands (Suggest Only — Never Auto-Executed)</h4>
+              <div id="detail-blocks-list" class="blocks-list"></div>
+            </div>
+          </div>
+        </aside>
+      </section>
+    </section>
+
+    <!-- EVALUATION VIEW -->
+    <section id="view-eval" class="view">
+      <section class="panel">
+        <div class="panel-header">
+          <div>
+            <h2>Deterministic Detector Evaluation</h2>
+            <p class="subtitle">Precision, Recall, and False-Positive Rate across threshold presets (synthetic ground-truth benchmark).</p>
+          </div>
+          <div class="eval-controls">
+            <select id="eval-preset-select" aria-label="Select threshold preset"></select>
+            <button id="eval-refresh-btn" class="btn btn-secondary" type="button">Re-run Eval</button>
+          </div>
+        </div>
+
+        <div id="eval-loading" class="status-banner status-loading hidden">
+          <span class="spinner" aria-hidden="true"></span>
+          <span>Running threshold sweep evaluation...</span>
+        </div>
+        <div id="eval-error" class="status-banner status-error hidden" role="alert"></div>
+
+        <h3>Threshold Preset Comparison</h3>
+        <div class="table-wrap">
+          <table>
+            <thead>
+              <tr>
+                <th>Preset</th>
+                <th class="num">Total Alerts</th>
+                <th class="num">Macro Precision</th>
+                <th class="num">Macro Recall</th>
+                <th class="num">Macro FPR</th>
+              </tr>
+            </thead>
+            <tbody id="eval-presets-tbody"></tbody>
+          </table>
+        </div>
+
+        <h3 id="eval-rule-heading">Per-Rule Metrics</h3>
+        <div class="table-wrap">
+          <table>
+            <thead>
+              <tr>
+                <th>Rule</th>
+                <th class="num">Alerts</th>
+                <th class="num">TP</th>
+                <th class="num">FP</th>
+                <th class="num">FN</th>
+                <th class="num">Precision</th>
+                <th class="num">Recall</th>
+                <th class="num">FPR</th>
+              </tr>
+            </thead>
+            <tbody id="eval-rules-tbody"></tbody>
+          </table>
+        </div>
+      </section>
+    </section>
+  </main>
+
+  <script src="./app.js" defer></script>
+</body>
+</html>
